@@ -1,0 +1,70 @@
+{
+  "entities": {
+    "User": {
+      "fields": {
+        "id": { "type": "string" },
+        "username": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "role": { "type": "string" },
+        "pin": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "lastLoginAt": { "type": "number" }
+      }
+    },
+    "DayRecord": {
+      "fields": {
+        "id": { "type": "string" },
+        "date": { "type": "string" },
+        "sales": { "type": "array" },
+        "restocks": { "type": "array" },
+        "returns": { "type": "array" },
+        "expenses": { "type": "array" },
+        "duePayments": { "type": "array" },
+        "updatedAt": { "type": "number" }
+      }
+    },
+    "Client": {
+      "fields": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "totalDue": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      }
+    },
+    "ShopRules": {
+      "fields": {
+        "id": { "type": "string" },
+        "autoSyncIntervalMinutes": { "type": "number" },
+        "allowDiscountUpto": { "type": "number" },
+        "requireSuperAdminForDataWipe": { "type": "boolean" },
+        "lastUpdated": { "type": "number" }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User account profiles, credentials and role permissions"
+    },
+    "/shop_records/{date}": {
+      "schema": "DayRecord",
+      "description": "Daily POS accounting ledger, sales, stock, and expenses"
+    },
+    "/clients/{clientId}": {
+      "schema": "Client",
+      "description": "Customer profiles and due credit ledger"
+    },
+    "/shop_settings/{settingId}": {
+      "schema": "ShopRules",
+      "description": "Configurable system rules and security policies"
+    },
+    "/sync_metadata/{metaId}": {
+      "schema": "ShopRules",
+      "description": "Audit sync timestamp logs"
+    }
+  }
+}
