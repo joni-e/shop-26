@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useShop } from '../context/ShopContext';
 import {
@@ -25,8 +25,18 @@ import {
   Database,
   CheckCircle2,
   ShieldCheck,
+  Download,
+  Upload,
+  HardDrive,
+  FileJson,
+  FileCheck,
+  RefreshCcw,
+  Layers,
+  Package,
+  Building2,
 } from 'lucide-react';
 import { UserAccount, UserRole } from '../types';
+import { validateBackupPackage, BackupPackage } from '../utils/backupSystem';
 
 export const SuperAdminModal: React.FC = () => {
   const {
@@ -44,9 +54,26 @@ export const SuperAdminModal: React.FC = () => {
     executeMasterDataWipe,
   } = useAuth();
 
-  const { records, clients, safetyThresholds, wipeAllShopDataLocally } = useShop();
+  const {
+    records,
+    clients,
+    safetyThresholds,
+    wipeAllShopDataLocally,
+    deleteDummyData,
+    exportLocalBackup,
+    restoreLocalBackupPackage,
+    products,
+    suppliers,
+    openAddProduct,
+    openEditProduct,
+    deleteProductConfig,
+    openAddSupplier,
+    openEditSupplier,
+    deleteSupplierProfile,
+    language,
+  } = useShop();
 
-  const [activeTab, setActiveTab] = useState<'users' | 'passports' | 'rules' | 'sync' | 'danger'>('users');
+  const [activeTab, setActiveTab] = useState<'users' | 'products_suppliers' | 'passports' | 'rules' | 'sync' | 'backup' | 'danger'>('users');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // New User Form State
@@ -68,6 +95,16 @@ export const SuperAdminModal: React.FC = () => {
   const [editPin, setEditPin] = useState('');
   const [editName, setEditName] = useState('');
   const [showSecrets, setShowSecrets] = useState(false);
+
+  // Local Backup & Restore State
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [stagedBackupPackage, setStagedBackupPackage] = useState<BackupPackage | null>(null);
+  const [isRestoring, setIsRestoring] = useState(false);
+
+  // Dummy Data Deletion State
+  const [isDeletingDummy, setIsDeletingDummy] = useState(false);
+  const [dummyConfirmPin, setDummyConfirmPin] = useState('');
+  const [showDummyConfirmModal, setShowDummyConfirmModal] = useState(false);
 
   // Danger Zone Confirmation State
   const [wipeConfirmText, setWipeConfirmText] = useState('');
@@ -106,6 +143,8 @@ export const SuperAdminModal: React.FC = () => {
         canModifyPastLedgers: newRole !== 'cashier',
         canCollectDues: true,
         canExportPdf: true,
+        canDeleteDayHistory: newRole === 'super_admin',
+        canDeleteCustomerLedger: newRole === 'super_admin',
       },
     });
 
@@ -173,6 +212,82 @@ export const SuperAdminModal: React.FC = () => {
     } else {
       showToast('error', 'ক্লাউড ব্যাকআপ করতে ব্যর্থ হয়েছে। ইন্টারনেট সংযোগ পরীক্ষা করুন।');
     }
+  };
+
+  // 1. Export Local Backup JSON
+  const handleExportBackupClick = () => {
+    try {
+      exportLocalBackup(currentUser?.name || 'Joni Saha (Super Admin)');
+      showToast('success', 'লোকাল ব্যাকআপ .json ফাইল সফলভাবে তৈরি ও ডাউনলোড হয়েছে!');
+    } catch (err: any) {
+      showToast('error', 'ব্যাকআপ ফাইল তৈরিতে সমস্যা হয়েছে: ' + err.message);
+    }
+  };
+
+  // 2. Select & Parse Restore File
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const text = event.target?.result as string;
+        const parsed = JSON.parse(text);
+        const validation = validateBackupPackage(parsed);
+
+        if (validation.valid && validation.package) {
+          setStagedBackupPackage(validation.package);
+          showToast('success', validation.message);
+        } else {
+          showToast('error', validation.message || 'অবৈধ ব্যাকআপ ফাইল!');
+        }
+      } catch {
+        showToast('error', 'ফাইলটি সঠিক JSON ফরম্যাটে নেই!');
+      }
+    };
+    reader.readAsText(file);
+    // Reset file input value
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  // 3. Confirm and Apply Staged Restore
+  const handleApplyStagedRestore = () => {
+    if (!stagedBackupPackage) return;
+    setIsRestoring(true);
+    setTimeout(() => {
+      const res = restoreLocalBackupPackage(stagedBackupPackage);
+      setIsRestoring(false);
+      if (res.success) {
+        showToast('success', res.message);
+        setStagedBackupPackage(null);
+      } else {
+        showToast('error', res.message);
+      }
+    }, 400);
+  };
+
+  // 4. Delete Dummy / Seed Data Handler
+  const handleDeleteDummyData = () => {
+    if (dummyConfirmPin !== (currentUser?.pin || '1234') && dummyConfirmPin !== (currentUser?.password || 'pass1234@saha')) {
+      showToast('error', 'সুপার অ্যাডমিন পিন বা পাসওয়ার্ড সঠিক নয়!');
+      return;
+    }
+
+    setIsDeletingDummy(true);
+    setTimeout(() => {
+      const res = deleteDummyData();
+      setIsDeletingDummy(false);
+      setShowDummyConfirmModal(false);
+      setDummyConfirmPin('');
+      if (res.success) {
+        showToast('success', res.message);
+      } else {
+        showToast('error', res.message);
+      }
+    }, 500);
   };
 
   const handleExecuteWipe = async () => {
@@ -269,6 +384,18 @@ export const SuperAdminModal: React.FC = () => {
           </button>
 
           <button
+            onClick={() => setActiveTab('products_suppliers')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all ${
+              activeTab === 'products_suppliers'
+                ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20 font-black'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+            }`}
+          >
+            <Package className="w-3.5 h-3.5" />
+            <span>পণ্য ও সাপ্লায়ার নিয়ন্ত্রণ ({products.length} / {suppliers.length})</span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('passports')}
             className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all ${
               activeTab === 'passports'
@@ -305,6 +432,19 @@ export const SuperAdminModal: React.FC = () => {
           </button>
 
           <button
+            id="super-admin-tab-backup-btn"
+            onClick={() => setActiveTab('backup')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all ${
+              activeTab === 'backup'
+                ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20 font-black'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+            }`}
+          >
+            <HardDrive className="w-3.5 h-3.5" />
+            <span>লোকাল ব্যাকআপ ও রিস্টোর (.JSON)</span>
+          </button>
+
+          <button
             onClick={() => setActiveTab('danger')}
             className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all ${
               activeTab === 'danger'
@@ -313,7 +453,7 @@ export const SuperAdminModal: React.FC = () => {
             }`}
           >
             <Trash2 className="w-3.5 h-3.5" />
-            <span>মাস্টার ডিলিট (Delete All Data)</span>
+            <span>ডেটা ওয়াইপ ও ডামি ডেটা ডিলিট</span>
           </button>
         </div>
 
@@ -619,6 +759,178 @@ export const SuperAdminModal: React.FC = () => {
             </div>
           )}
 
+          {/* TAB: PRODUCTS & SUPPLIERS CONTROL */}
+          {activeTab === 'products_suppliers' && (
+            <div className="space-y-6">
+              {/* Header */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-800">
+                <div>
+                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                    <Package className="w-4 h-4 text-emerald-400" />
+                    <span>পণ্য ও সাপ্লায়ার সুপার-অ্যাডমিন নিয়ন্ত্রণ হাব</span>
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    দোকানের সমস্ত মুরগি ও পণ্য আইটেম, বেস ক্রয়/বিক্রয় রেট এবং সাপ্লায়ার তালিকা সরাসরি যুক্ত ও সম্পাদনা করুন
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={openAddProduct}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-md shadow-emerald-950/40 transition-all active:scale-95"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>+ নতুন পণ্য</span>
+                  </button>
+                  <button
+                    onClick={openAddSupplier}
+                    className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-md shadow-blue-950/40 transition-all active:scale-95"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>+ নতুন সাপ্লায়ার</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Products Section */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                    <Package className="w-3.5 h-3.5" />
+                    <span>আইটেম ও পণ্য তালিকা ({products.length})</span>
+                  </h4>
+                  <span className="text-[11px] text-slate-400">ডিফল্ট রেট ও ক্যাটাগরি কনফিগারেশন</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {products.map((prod) => (
+                    <div
+                      key={prod.id}
+                      className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 hover:border-slate-700 transition-all space-y-2 flex flex-col justify-between"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h5 className="text-xs font-bold text-white flex items-center gap-1.5">
+                              <span>{prod.nameBn}</span>
+                              <span className="text-[10px] text-slate-400 font-normal">({prod.nameEn})</span>
+                            </h5>
+                            <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">
+                              {prod.category === 'poultry' ? 'পোল্ট্রি' : prod.category === 'meat' ? 'মাংস' : prod.category === 'feed' ? 'ফিড' : 'অন্যান্য'}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-1">
+                            <button
+                              onClick={() => openEditProduct(prod)}
+                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-blue-400 transition-colors"
+                              title="সম্পাদনা করুন"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            {prod.id !== 'local_chicken' && prod.id !== 'white_chicken' && (
+                              <button
+                                onClick={() => {
+                                  if (confirm(`আপনি কি নিশ্চিত যে "${prod.nameBn}" পণ্যটি ডিলিট করতে চান?`)) {
+                                    const res = deleteProductConfig(prod.id);
+                                    setFeedback({ type: res.success ? 'success' : 'error', text: res.message });
+                                  }
+                                }}
+                                className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/50 text-rose-400 transition-colors"
+                                title="মুছে ফেলুন"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-slate-800/80 text-[11px]">
+                          <div className="p-1.5 rounded-xl bg-slate-900/90 border border-slate-800">
+                            <span className="text-slate-400 block text-[10px]">ক্রয় দর</span>
+                            <span className="font-mono font-bold text-amber-400">৳{prod.defaultCostPricePerKg}/কেজি</span>
+                          </div>
+                          <div className="p-1.5 rounded-xl bg-slate-900/90 border border-slate-800">
+                            <span className="text-slate-400 block text-[10px]">বিক্রয় দর</span>
+                            <span className="font-mono font-bold text-emerald-400">৳{prod.defaultSellingPricePerKg}/কেজি</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Suppliers Section */}
+              <div className="space-y-3 pt-2">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-blue-400 flex items-center gap-1.5">
+                    <Building2 className="w-3.5 h-3.5" />
+                    <span>সাপ্লায়ার / ডিলার প্রোফাইল ({suppliers.length})</span>
+                  </h4>
+                  <span className="text-[11px] text-slate-400">বকেয়া ও সরবরাহকারী রেকর্ড</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {suppliers.map((supp) => (
+                    <div
+                      key={supp.id}
+                      className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 hover:border-slate-700 transition-all space-y-2 flex flex-col justify-between"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h5 className="text-xs font-bold text-white">{supp.name}</h5>
+                            {supp.company && (
+                              <span className="text-[11px] text-slate-400 block">{supp.company}</span>
+                            )}
+                            <span className="text-[11px] text-slate-300 font-mono block mt-0.5">
+                              📞 {supp.phone || 'মোবাইল নেই'}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-1">
+                            <button
+                              onClick={() => openEditSupplier(supp)}
+                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-blue-400 transition-colors"
+                              title="সম্পাদনা করুন"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => {
+                                if (confirm(`আপনি কি নিশ্চিত যে "${supp.name}" সাপ্লায়ার প্রোফাইলটি ডিলিট করতে চান?`)) {
+                                  const res = deleteSupplierProfile(supp.id);
+                                  setFeedback({ type: res.success ? 'success' : 'error', text: res.message });
+                                }
+                              }}
+                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/50 text-rose-400 transition-colors"
+                              title="মুছে ফেলুন"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 mt-2 pt-2 border-t border-slate-800/80 text-[11px]">
+                          <div className="p-1.5 rounded-xl bg-slate-900/90 border border-slate-800">
+                            <span className="text-slate-400 block text-[10px]">মোট ক্রয়</span>
+                            <span className="font-mono font-bold text-slate-200">৳{supp.totalPurchasesAmount || 0}</span>
+                          </div>
+                          <div className="p-1.5 rounded-xl bg-slate-900/90 border border-slate-800">
+                            <span className="text-slate-400 block text-[10px]">বকেয়া ব্যালেন্স</span>
+                            <span className={`font-mono font-bold ${supp.currentDueToSupplier > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                              ৳{supp.currentDueToSupplier || 0}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* TAB 2: PASSPORTS & CREDENTIALS */}
           {activeTab === 'passports' && (
             <div className="space-y-6">
@@ -815,6 +1127,63 @@ export const SuperAdminModal: React.FC = () => {
                   />
                 </div>
 
+                {/* 1. STAFF DELETE DAY RECORDS POLICY */}
+                <div className="p-4 rounded-2xl glass-card border border-amber-500/20 flex items-center justify-between">
+                  <div>
+                    <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                      <Trash2 className="w-3.5 h-3.5 text-amber-400" />
+                      <span>ম্যানেজার/স্টাফদের দিন (Daily Records) ডিলিট পলিসি</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      বন্ধ থাকলে <strong className="text-amber-300">শুধুমাত্র সুপার অ্যাডমিন (Joni Saha)</strong> হিসাবের দিন ডিলিট করতে পারবেন
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={rules.allowStaffDeleteDayHistory ?? false}
+                    onChange={(e) => updateShopRules({ allowStaffDeleteDayHistory: e.target.checked })}
+                    className="w-5 h-5 accent-amber-500 rounded cursor-pointer"
+                  />
+                </div>
+
+                {/* 2. STAFF DELETE CUSTOMER LEDGER POLICY */}
+                <div className="p-4 rounded-2xl glass-card border border-amber-500/20 flex items-center justify-between">
+                  <div>
+                    <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-amber-400" />
+                      <span>ম্যানেজার/স্টাফদের গ্রাহকদের খাতা (Customer Ledger) ডিলিট পলিসি</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      বন্ধ থাকলে <strong className="text-amber-300">শুধুমাত্র সুপার অ্যাডমিন</strong> গ্রাহক খাতা প্রোফাইল ডিলিট করতে পারবেন
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={rules.allowStaffDeleteCustomerLedger ?? false}
+                    onChange={(e) => updateShopRules({ allowStaffDeleteCustomerLedger: e.target.checked })}
+                    className="w-5 h-5 accent-amber-500 rounded cursor-pointer"
+                  />
+                </div>
+
+                {/* 3. REQUIRE SECURITY PIN FOR DELETION */}
+                <div className="p-4 rounded-2xl glass-card border border-rose-500/20 flex items-center justify-between">
+                  <div>
+                    <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-rose-400" />
+                      <span>ডিলিটের সময় সিকিউরিটি PIN ভেরিফিকেশন</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      ভুলবশত ডিলিট ঠেকাতে দিন বা খাতা মোছার আগে ইউজারের ৪-সংখ্যার PIN বাধ্যতামূলক করা হবে
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={rules.requirePinForRecordDeletion ?? true}
+                    onChange={(e) => updateShopRules({ requirePinForRecordDeletion: e.target.checked })}
+                    className="w-5 h-5 accent-rose-500 rounded cursor-pointer"
+                  />
+                </div>
+
                 <div className="p-4 rounded-2xl glass-card border border-white/10 flex items-center justify-between">
                   <div>
                     <div className="text-xs font-bold text-white">জরুরী দোকান লকডাউন (Emergency Lockdown)</div>
@@ -931,59 +1300,241 @@ export const SuperAdminModal: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 5: DANGER ZONE (MASTER DELETE ALL DATA) */}
-          {activeTab === 'danger' && (
+          {/* TAB 5: LOCAL BACKUP & RESTORE (.JSON FILE SYSTEM) */}
+          {activeTab === 'backup' && (
             <div className="space-y-6">
-              <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-500/40">
-                <div className="flex items-center gap-2 text-rose-300 font-bold text-sm">
-                  <AlertTriangle className="w-5 h-5 text-rose-400" />
-                  <span>বিপদজনক এলাকা: সমস্ত ডেটা একবারে মুছে ফেলুন (Master Wipe)</span>
-                </div>
-                <p className="text-xs text-rose-300/80 mt-1">
-                  এই অপশনে ক্লিক করলে Firebase ক্লাউড ডাটাবেস এবং এই অ্যাপের সমস্ত পূর্ববর্তী দিনের হিসাব, বিক্রয়, স্টক, খরচ ও গ্রাহকদের বাকি খাতা স্থায়ীভাবে মুছে ফেলা হবে।
+              <div>
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <HardDrive className="w-4 h-4 text-emerald-400" />
+                  <span>লোকাল ডেটা ব্যাকআপ ও রিস্টোর সিস্টেম (.JSON File)</span>
+                </h3>
+                <p className="text-xs text-slate-400">
+                  আপনার কম্পিউটারে একটি ক্লিক করে সকল হিসাব, বিক্রয়, স্টক, খরচ ও গ্রাহকদের খাতা ব্যাকআপ ফাইল (.json) হিসেবে সংরক্ষণ ও যেকোনো সময় রিস্টোর করুন।
                 </p>
               </div>
 
-              <div className="p-6 rounded-2xl glass-card border border-rose-500/40 space-y-4">
-                <div className="space-y-2">
-                  <label className="block text-xs font-bold text-slate-300">
-                    নিশ্চিত করতে নিচে হুবহু <strong className="text-rose-400 font-mono">DELETE ALL</strong> লিখুন:
-                  </label>
-                  <input
-                    type="text"
-                    value={wipeConfirmText}
-                    onChange={(e) => setWipeConfirmText(e.target.value)}
-                    placeholder="Type DELETE ALL here"
-                    className="w-full px-3.5 py-2.5 rounded-xl glass-input text-rose-300 font-mono text-sm border-rose-500/40"
-                  />
+              {/* Grid with Export & Import Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                {/* 1. EXPORT BACKUP CARD */}
+                <div className="p-5 rounded-3xl glass-card border border-emerald-500/30 flex flex-col justify-between space-y-4 shadow-xl">
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+                        <Download className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-black text-white">লোকাল ব্যাকআপ ফাইল ডাউনলোড</h4>
+                        <span className="text-[11px] text-emerald-300 font-mono">Format: .JSON Package</span>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      সম্পূর্ণ দোকানের ডেটাবেস আপনার ডিভাইসে নিরাপদ ফাইল হিসেবে সেভ হবে। ইন্টারনেট সংযোগ ছাড়াই কাজ করবে।
+                    </p>
+
+                    <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-white/10 space-y-1 text-xs">
+                      <div className="flex justify-between text-slate-400">
+                        <span>মোট দিনের হিসাব:</span>
+                        <strong className="text-white font-mono">{Object.keys(records).length} দিন</strong>
+                      </div>
+                      <div className="flex justify-between text-slate-400">
+                        <span>গ্রাহক ও বাকি খাতা:</span>
+                        <strong className="text-white font-mono">{clients.length} জন</strong>
+                      </div>
+                      <div className="flex justify-between text-slate-400">
+                        <span>নিরাপদ স্টক লিমিট:</span>
+                        <strong className="text-emerald-400 font-mono">কনফিগারেশন অন্তর্ভুক্ত</strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    id="export-local-backup-download-btn"
+                    onClick={handleExportBackupClick}
+                    className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-slate-950 font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/50 transition-all active:scale-95 cursor-pointer"
+                  >
+                    <Download className="w-4 h-4 stroke-[2.5]" />
+                    <span>ব্যাকআপ ফাইল ডাউনলোড করুন (.JSON)</span>
+                  </button>
                 </div>
 
-                <div className="space-y-2">
-                  <label className="block text-xs font-bold text-slate-300">
-                    সুপার অ্যাডমিন জনি সাহা (Joni Saha) পাসওয়ার্ড বা PIN লিখুন:
-                  </label>
+                {/* 2. IMPORT / RESTORE BACKUP CARD */}
+                <div className="p-5 rounded-3xl glass-card border border-cyan-500/30 flex flex-col justify-between space-y-4 shadow-xl">
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-2xl bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-400">
+                        <Upload className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-black text-white">ফাইল থেকে ডেটা রিস্টোর করুন</h4>
+                        <span className="text-[11px] text-cyan-300 font-mono">Upload .JSON Backup</span>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      পূর্বে সেভ করা ব্যাকআপ ফাইল আপলোড করে সকল দিনের হিসাব এবং খাতা মুহূর্তেই ফিরিয়ে আনুন।
+                    </p>
+
+                    {/* Hidden Native File Input */}
+                    <input
+                      type="file"
+                      ref={fileInputRef}
+                      onChange={handleFileSelect}
+                      accept=".json,application/json"
+                      className="hidden"
+                    />
+
+                    {/* Drop Zone / Select Button */}
+                    <div
+                      onClick={() => fileInputRef.current?.click()}
+                      className="p-4 rounded-2xl border-2 border-dashed border-cyan-500/40 hover:border-cyan-400 bg-cyan-500/5 hover:bg-cyan-500/10 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer transition-all"
+                    >
+                      <FileJson className="w-8 h-8 text-cyan-400" />
+                      <span className="text-xs font-bold text-slate-200">
+                        ব্যাকআপ .json ফাইল নির্বাচন করতে এখানে ক্লিক করুন
+                      </span>
+                      <span className="text-[10px] text-slate-400">অথবা ফাইল ড্র্যাগ করে ছেড়ে দিন</span>
+                    </div>
+
+                    {/* Staged File Preview if selected */}
+                    {stagedBackupPackage && (
+                      <div className="p-3.5 rounded-2xl bg-slate-950/80 border border-cyan-500/40 space-y-2 animate-in zoom-in-95 duration-150">
+                        <div className="flex items-center justify-between text-xs font-bold text-cyan-300">
+                          <span className="flex items-center gap-1.5">
+                            <FileCheck className="w-4 h-4 text-emerald-400" />
+                            <span>যাচাইকৃত ব্যাকআপ ফাইল</span>
+                          </span>
+                          <button
+                            onClick={() => setStagedBackupPackage(null)}
+                            className="text-slate-400 hover:text-rose-400 text-[10px] cursor-pointer"
+                          >
+                            বাতিল
+                          </button>
+                        </div>
+                        <div className="text-[11px] text-slate-300 grid grid-cols-2 gap-1 font-mono">
+                          <div>রেকর্ড দিন: {stagedBackupPackage.summary.totalDaysCount} দিন</div>
+                          <div>গ্রাহক সংখ্যা: {stagedBackupPackage.summary.totalClientsCount} জন</div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    id="apply-local-restore-btn"
+                    onClick={handleApplyStagedRestore}
+                    disabled={!stagedBackupPackage || isRestoring}
+                    className="w-full py-3 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-600 hover:to-blue-700 text-slate-950 font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-cyan-950/50 transition-all active:scale-95 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <RefreshCw className={`w-4 h-4 ${isRestoring ? 'animate-spin' : ''}`} />
+                    <span>
+                      {isRestoring
+                        ? 'ডেটা রিস্টোর হচ্ছে...'
+                        : stagedBackupPackage
+                        ? 'এই ব্যাকআপ ফাইলটি রিস্টোর করুন (Apply Restore)'
+                        : 'ফাইল সিলেক্ট করার পর রিস্টোর বোতাম সক্রিয় হবে'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 6: DANGER ZONE & DUMMY DATA CLEANUP */}
+          {activeTab === 'danger' && (
+            <div className="space-y-6">
+              {/* SECTION 1: DELETE ALL DUMMY DATA (CLEAN FRESH STORE SETUP) */}
+              <div className="p-5 rounded-3xl glass-card border border-amber-500/40 space-y-4 shadow-xl">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400">
+                      <Sparkles className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-black text-white">সমস্ত ডামি / টেস্ট ডেটা মুছুন (Delete All Dummy Data)</h4>
+                      <p className="text-xs text-amber-300/80">
+                        টেস্টিং ও ডেমো বিক্রয়, খরচ ও কাল্পনিক গ্রাহক হিসাব মুছে দোকানকে লাইভ বিক্রয়ের জন্য ফ্রেশ করুন
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <p className="text-xs text-slate-300 leading-relaxed bg-slate-950/60 p-3 rounded-2xl border border-white/10">
+                  এই বাটনে চাপ দিলে অতীতের সকল ডামি টেস্ট বিক্রয়, ডামি খরচ, ডামি মাল তোলার রেকর্ড এবং ডেমো কাস্টমার প্রোফাইল সম্পূর্ণ মুছে যাবে। আপনার ইউজার অ্যাকাউন্ট (জনি সাহা) এবং স্টকের প্রাইস রেট অপরিবর্তিত থাকবে এবং দোকান ফ্রেশ শূন্য (০) ব্যালেন্সে লাইভ শুরু হবে।
+                </p>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
                   <input
                     type="password"
-                    value={wipePassword}
-                    onChange={(e) => setWipePassword(e.target.value)}
-                    placeholder="Enter Super Admin Password or PIN"
-                    className="w-full px-3.5 py-2.5 rounded-xl glass-input text-white font-mono text-sm"
+                    value={dummyConfirmPin}
+                    onChange={(e) => setDummyConfirmPin(e.target.value)}
+                    placeholder="সুপার অ্যাডমিন PIN (1234) বা পাসওয়ার্ড"
+                    className="flex-1 px-3.5 py-2.5 rounded-xl glass-input text-white text-xs font-mono"
                   />
+                  <button
+                    id="delete-dummy-data-btn"
+                    onClick={handleDeleteDummyData}
+                    disabled={!dummyConfirmPin || isDeletingDummy}
+                    className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs flex items-center justify-center gap-2 cursor-pointer shadow-md transition-all active:scale-95 disabled:opacity-40"
+                  >
+                    <Trash2 className={`w-4 h-4 ${isDeletingDummy ? 'animate-spin' : ''}`} />
+                    <span>{isDeletingDummy ? 'মুছে ফেলা হচ্ছে...' : 'ডামি ডেটা ডিলিট করুন (Clean Dummy Data)'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* SECTION 2: PERMANENT MASTER WIPE ALL DATA */}
+              <div className="space-y-4">
+                <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-500/40">
+                  <div className="flex items-center gap-2 text-rose-300 font-bold text-sm">
+                    <AlertTriangle className="w-5 h-5 text-rose-400" />
+                    <span>বিপদজনক এলাকা: সমস্ত ডেটা একবারে মুছে ফেলুন (Master Wipe)</span>
+                  </div>
+                  <p className="text-xs text-rose-300/80 mt-1">
+                    এই অপশনে ক্লিক করলে Firebase ক্লাউড ডাটাবেস এবং এই অ্যাপের সমস্ত পূর্ববর্তী দিনের হিসাব, বিক্রয়, স্টক, খরচ ও গ্রাহকদের বাকি খাতা স্থায়ীভাবে মুছে ফেলা হবে।
+                  </p>
                 </div>
 
-                <button
-                  id="execute-master-wipe-btn"
-                  onClick={handleExecuteWipe}
-                  disabled={wipeConfirmText !== 'DELETE ALL' || !wipePassword || isWiping}
-                  className="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-black text-sm shadow-lg shadow-rose-950/50 flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-98 disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  <Trash2 className={`w-4 h-4 ${isWiping ? 'animate-spin' : ''}`} />
-                  <span>
-                    {isWiping
-                      ? 'ডেটা সম্পূর্ণ মুছে ফেলা হচ্ছে...'
-                      : 'সকল ক্লাউড ও লোকাল ডেটা একবারে মুছুন (Permanent Delete All Data)'}
-                  </span>
-                </button>
+                <div className="p-6 rounded-2xl glass-card border border-rose-500/40 space-y-4">
+                  <div className="space-y-2">
+                    <label className="block text-xs font-bold text-slate-300">
+                      নিশ্চিত করতে নিচে হুবহু <strong className="text-rose-400 font-mono">DELETE ALL</strong> লিখুন:
+                    </label>
+                    <input
+                      type="text"
+                      value={wipeConfirmText}
+                      onChange={(e) => setWipeConfirmText(e.target.value)}
+                      placeholder="Type DELETE ALL here"
+                      className="w-full px-3.5 py-2.5 rounded-xl glass-input text-rose-300 font-mono text-sm border-rose-500/40"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="block text-xs font-bold text-slate-300">
+                      সুপার অ্যাডমিন জনি সাহা (Joni Saha) পাসওয়ার্ড বা PIN লিখুন:
+                    </label>
+                    <input
+                      type="password"
+                      value={wipePassword}
+                      onChange={(e) => setWipePassword(e.target.value)}
+                      placeholder="Enter Super Admin Password or PIN"
+                      className="w-full px-3.5 py-2.5 rounded-xl glass-input text-white font-mono text-sm"
+                    />
+                  </div>
+
+                  <button
+                    id="execute-master-wipe-btn"
+                    onClick={handleExecuteWipe}
+                    disabled={wipeConfirmText !== 'DELETE ALL' || !wipePassword || isWiping}
+                    className="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-black text-sm shadow-lg shadow-rose-950/50 flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-98 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <Trash2 className={`w-4 h-4 ${isWiping ? 'animate-spin' : ''}`} />
+                    <span>
+                      {isWiping
+                        ? 'ডেটা সম্পূর্ণ মুছে ফেলা হচ্ছে...'
+                        : 'সকল ক্লাউড ও লোকাল ডেটা একবারে মুছুন (Permanent Delete All Data)'}
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
           )}

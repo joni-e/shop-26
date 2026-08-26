@@ -1,10 +1,11 @@
-import { DayRecord, ProductId, StockSummary, SaleItem, ReturnItem, RestockItem } from '../types';
-import { PRODUCTS } from './storage';
+import { DayRecord, ProductId, StockSummary, SaleItem, ReturnItem, RestockItem, ProductConfig } from '../types';
+import { PRODUCTS, loadStoredProducts } from './storage';
 
 export interface DailyFinancialSummary {
   date: string;
   totalSalesCount: number;
   totalWeightSoldKg: number;
+  totalPiecesSold: number;
   totalRevenue: number;
   totalCostOfGoodsSold: number;
   grossProfit: number;
@@ -34,28 +35,50 @@ export interface DailyFinancialSummary {
 
 export const calculateProductStockSummary = (
   dayRecord: DayRecord,
-  productId: ProductId
+  productId: ProductId,
+  productConfigs?: ProductConfig[]
 ): StockSummary => {
-  const prodConfig = PRODUCTS.find((p) => p.id === productId)!;
+  const allProds = productConfigs || loadStoredProducts();
+  const prodConfig = allProds.find((p) => p.id === productId) || {
+    id: productId,
+    nameEn: productId === 'local_chicken' ? 'Local Chicken' : productId === 'white_chicken' ? 'White Chicken' : productId,
+    nameBn: productId === 'local_chicken' ? 'লোকাল মুরগি (দেশি)' : productId === 'white_chicken' ? 'সাদা মুরগি (ব্রয়লার)' : productId,
+    category: 'General Poultry',
+    defaultCostPrice: 150,
+    defaultSellPrice: 200,
+    accentColor: '#3b82f6',
+    gradientClass: 'from-blue-500 to-indigo-600',
+    iconName: 'Layers',
+  };
+
   const stockConfig = dayRecord.stocks[productId] || {
     productId,
     openingStockKg: 0,
+    openingQuantityPcs: 0,
     costPricePerKg: prodConfig.defaultCostPrice,
     sellingPricePerKg: prodConfig.defaultSellPrice,
   };
 
-  const restocks = dayRecord.restocks.filter((r) => r.productId === productId);
-  const restockedKg = restocks.reduce((sum, r) => sum + r.weightKg, 0);
-  const totalInKg = stockConfig.openingStockKg + restockedKg;
+  const restocks = (dayRecord.restocks || []).filter((r) => r.productId === productId);
+  const restockedKg = restocks.reduce((sum, r) => sum + (r.weightKg || 0), 0);
+  const restockedPcs = restocks.reduce((sum, r) => sum + (r.quantityPcs || 0), 0);
+  const openingKg = Math.max(0, stockConfig.openingStockKg || 0);
+  const openingPcs = Math.max(0, stockConfig.openingQuantityPcs || 0);
 
-  const sales = dayRecord.sales.filter((s) => s.productId === productId);
-  const soldKg = sales.reduce((sum, s) => sum + s.weightKg, 0);
+  const totalInKg = openingKg + restockedKg;
+  const totalInPcs = openingPcs + restockedPcs;
 
-  const returns = dayRecord.returns.filter((r) => r.productId === productId);
-  const returnedKg = returns.reduce((sum, r) => sum + r.weightKg, 0);
+  const sales = (dayRecord.sales || []).filter((s) => s.productId === productId);
+  const soldKg = sales.reduce((sum, s) => sum + (s.weightKg || 0), 0);
+  const soldPcs = sales.reduce((sum, s) => sum + (s.quantityPcs || 0), 0);
+
+  const returns = (dayRecord.returns || []).filter((r) => r.productId === productId);
+  const returnedKg = returns.reduce((sum, r) => sum + (r.weightKg || 0), 0);
+  const returnedPcs = returns.reduce((sum, r) => sum + (r.quantityPcs || 0), 0);
 
   // Remaining stock available in shop
   const currentStockKg = totalInKg - soldKg + returnedKg;
+  const currentStockPcs = totalInPcs - soldPcs + returnedPcs;
 
   const totalSalesAmount = sales.reduce((sum, s) => sum + s.totalAmount, 0);
   const totalDiscount = sales.reduce((sum, s) => sum + (s.discount || 0), 0);
@@ -67,22 +90,27 @@ export const calculateProductStockSummary = (
 
   sales.forEach((s) => {
     if (s.paymentMethod === 'cash') {
-      cashReceived += s.paidAmount;
+      cashReceived += s.paidAmount || 0;
     } else if (s.paymentMethod === 'phonepe') {
-      phonepeReceived += s.paidAmount;
+      phonepeReceived += s.paidAmount || 0;
     } else if (s.paymentMethod === 'split') {
       cashReceived += s.cashAmount || 0;
       phonepeReceived += s.phonepeAmount || 0;
     }
   });
 
-  // Returns deduction breakdown (Specifically PhonePe for White Chicken or as selected)
+  // Returns deduction breakdown
   let phonepeDeductedReturns = 0;
   let cashDeductedReturns = 0;
 
   returns.forEach((r) => {
-    if (r.deductFrom === 'phonepe') {
+    if (r.phonepeDeducted !== undefined && r.cashDeducted !== undefined) {
+      phonepeDeductedReturns += r.phonepeDeducted;
+      cashDeductedReturns += r.cashDeducted;
+    } else if (r.deductFrom === 'phonepe') {
       phonepeDeductedReturns += r.totalRefundAmount;
+    } else if (r.deductFrom === 'supplier_credit') {
+      // Credited to supplier ledger, not deducted from retail cash/phonepe drawer
     } else {
       cashDeductedReturns += r.totalRefundAmount;
     }
@@ -94,16 +122,31 @@ export const calculateProductStockSummary = (
   const costOfSoldGoods = soldKg * stockConfig.costPricePerKg;
   const estimatedProfit = totalSalesAmount - totalDiscount - costOfSoldGoods - (phonepeDeductedReturns + cashDeductedReturns);
 
+  // Dynamic stock requirement & return valuation calculations
+  const totalOpeningValue = Math.round(openingKg * stockConfig.costPricePerKg);
+  const totalRestockCost = Math.round(restocks.reduce((sum, r) => sum + (r.totalCost || (r.weightKg * (r.costPricePerKg || stockConfig.costPricePerKg))), 0));
+  const totalGrossStockValue = totalOpeningValue + totalRestockCost;
+  const totalReturnAmount = Math.round(returns.reduce((sum, r) => sum + (r.totalRefundAmount || 0), 0));
+  const netStockRequirementCost = Math.max(0, totalGrossStockValue - totalReturnAmount);
+
   return {
     productId,
     nameEn: prodConfig.nameEn,
     nameBn: prodConfig.nameBn,
-    openingKg: stockConfig.openingStockKg,
+    openingKg,
+    openingPcs,
+    supplierId: stockConfig.supplierId,
+    supplierName: stockConfig.supplierName,
     restockedKg,
+    restockedPcs,
     totalInKg,
+    totalInPcs,
     soldKg,
+    soldPcs,
     returnedKg,
+    returnedPcs,
     currentStockKg,
+    currentStockPcs,
     costPricePerKg: stockConfig.costPricePerKg,
     sellingPricePerKg: stockConfig.sellingPricePerKg,
     totalSalesAmount,
@@ -117,22 +160,52 @@ export const calculateProductStockSummary = (
     netCashAmount,
     costOfSoldGoods,
     estimatedProfit,
+    totalOpeningValue,
+    totalRestockCost,
+    totalGrossStockValue,
+    totalReturnAmount,
+    netStockRequirementCost,
   };
 };
 
-export const calculateDailySummary = (dayRecord: DayRecord): DailyFinancialSummary => {
-  const localSummary = calculateProductStockSummary(dayRecord, 'local_chicken');
-  const whiteSummary = calculateProductStockSummary(dayRecord, 'white_chicken');
+export const calculateDailySummary = (dayRecord: DayRecord, productConfigs?: ProductConfig[]): DailyFinancialSummary => {
+  const allProds = productConfigs || loadStoredProducts();
+  const stocksSummary: Record<ProductId, StockSummary> = {};
 
-  const totalSalesCount = dayRecord.sales.length;
-  const totalWeightSoldKg = localSummary.soldKg + whiteSummary.soldKg;
-  const totalRevenue = localSummary.totalSalesAmount + whiteSummary.totalSalesAmount;
-  const totalDiscountGiven = localSummary.totalDiscount + whiteSummary.totalDiscount;
-  const totalDueCarried = localSummary.totalDue + whiteSummary.totalDue;
-  const totalCostOfGoodsSold = localSummary.costOfSoldGoods + whiteSummary.costOfSoldGoods;
+  // Collect all product IDs in dayRecord.stocks and productConfigs
+  const productIds = new Set<string>();
+  Object.keys(dayRecord.stocks || {}).forEach((k) => productIds.add(k));
+  allProds.forEach((p) => productIds.add(p.id));
 
-  const totalRestockCost = dayRecord.restocks.reduce((sum, r) => sum + r.totalCost, 0);
-  const totalReturnRefunds = dayRecord.returns.reduce((sum, r) => sum + r.totalRefundAmount, 0);
+  let totalWeightSoldKg = 0;
+  let totalPiecesSold = 0;
+  let totalRevenue = 0;
+  let totalDiscountGiven = 0;
+  let totalDueCarried = 0;
+  let totalCostOfGoodsSold = 0;
+  let totalProductPhonePeReceived = 0;
+  let totalProductCashReceived = 0;
+  let totalPhonePeDeductedReturns = 0;
+  let totalCashDeductedReturns = 0;
+
+  productIds.forEach((pId) => {
+    const summary = calculateProductStockSummary(dayRecord, pId, allProds);
+    stocksSummary[pId] = summary;
+    totalWeightSoldKg += summary.soldKg;
+    totalPiecesSold += summary.soldPcs || 0;
+    totalRevenue += summary.totalSalesAmount;
+    totalDiscountGiven += summary.totalDiscount;
+    totalDueCarried += summary.totalDue;
+    totalCostOfGoodsSold += summary.costOfSoldGoods;
+    totalProductPhonePeReceived += summary.phonepeReceived;
+    totalProductCashReceived += summary.cashReceived;
+    totalPhonePeDeductedReturns += summary.phonepeDeductedReturns;
+    totalCashDeductedReturns += summary.cashDeductedReturns;
+  });
+
+  const totalSalesCount = (dayRecord.sales || []).length;
+  const totalRestockCost = (dayRecord.restocks || []).reduce((sum, r) => sum + r.totalCost, 0);
+  const totalReturnRefunds = (dayRecord.returns || []).reduce((sum, r) => sum + r.totalRefundAmount, 0);
 
   // Due collections received on this date
   const duePayments = dayRecord.duePayments || [];
@@ -147,12 +220,10 @@ export const calculateDailySummary = (dayRecord: DayRecord): DailyFinancialSumma
     }
   });
 
-  const totalPhonePeReceived = localSummary.phonepeReceived + whiteSummary.phonepeReceived + totalDuePhonePe;
-  const totalPhonePeDeductedReturns = localSummary.phonepeDeductedReturns + whiteSummary.phonepeDeductedReturns;
+  const totalPhonePeReceived = totalProductPhonePeReceived + totalDuePhonePe;
   const netPhonePeBalance = totalPhonePeReceived - totalPhonePeDeductedReturns;
 
-  const totalCashReceived = localSummary.cashReceived + whiteSummary.cashReceived + totalDueCash;
-  const totalCashDeductedReturns = localSummary.cashDeductedReturns + whiteSummary.cashDeductedReturns;
+  const totalCashReceived = totalProductCashReceived + totalDueCash;
   const netCashBalance = totalCashReceived - totalCashDeductedReturns;
 
   // Daily Operating Expenses calculations
@@ -179,6 +250,7 @@ export const calculateDailySummary = (dayRecord: DayRecord): DailyFinancialSumma
     date: dayRecord.date,
     totalSalesCount,
     totalWeightSoldKg,
+    totalPiecesSold,
     totalRevenue,
     totalCostOfGoodsSold,
     grossProfit,
@@ -202,10 +274,7 @@ export const calculateDailySummary = (dayRecord: DayRecord): DailyFinancialSumma
     netCashAfterExpenses,
     netPhonePeAfterExpenses,
     netOperatingProfit,
-    stocks: {
-      local_chicken: localSummary,
-      white_chicken: whiteSummary,
-    },
+    stocks: stocksSummary,
   };
 };
 

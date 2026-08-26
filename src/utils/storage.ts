@@ -1,29 +1,75 @@
-import { DayRecord, ProductConfig, AppTheme, ThemeConfig, ProductId, ClientProfile, SafetyStockThresholds, ExpenseCategory, ExpenseItem } from '../types';
+import { DayRecord, ProductConfig, AppTheme, ThemeConfig, ProductId, ClientProfile, SafetyStockThresholds, ExpenseCategory, ExpenseItem, SupplierProfile, SupplierTransaction } from '../types';
 
-export const PRODUCTS: ProductConfig[] = [
+export const DEFAULT_PRODUCTS: ProductConfig[] = [
   {
     id: 'local_chicken',
     nameEn: 'Local Chicken',
-    nameBn: 'লোকাল মুরগি',
+    nameBn: 'লোকাল মুরগি (দেশি)',
     category: 'Desi Poultry',
+    unitType: 'both',
     defaultCostPrice: 310,
     defaultSellPrice: 390,
     accentColor: '#10b981', // emerald
     gradientClass: 'from-emerald-500 to-teal-600',
     iconName: 'Sparkles',
+    isCustom: false,
   },
   {
     id: 'white_chicken',
     nameEn: 'White Chicken',
-    nameBn: 'সাদা মুরগি (পোল্ট্রি)',
+    nameBn: 'সাদা মুরগি (ব্রয়লার)',
     category: 'Broiler Poultry',
+    unitType: 'both',
     defaultCostPrice: 155,
     defaultSellPrice: 205,
     accentColor: '#3b82f6', // blue
     gradientClass: 'from-blue-500 to-indigo-600',
     iconName: 'Layers',
+    isCustom: false,
+  },
+  {
+    id: 'sonali_chicken',
+    nameEn: 'Sonali Chicken',
+    nameBn: 'সোনালি মুরগি (কক)',
+    category: 'Sonali Poultry',
+    unitType: 'both',
+    defaultCostPrice: 240,
+    defaultSellPrice: 300,
+    accentColor: '#f59e0b', // amber
+    gradientClass: 'from-amber-500 to-orange-600',
+    iconName: 'Crown',
+    isCustom: false,
   },
 ];
+
+export const PRODUCTS_STORAGE_KEY = 'chicken_shop_products_list_v2';
+
+export const loadStoredProducts = (): ProductConfig[] => {
+  try {
+    const raw = localStorage.getItem(PRODUCTS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch (err) {
+    console.error('Failed to parse stored products', err);
+  }
+  saveStoredProducts(DEFAULT_PRODUCTS);
+  return DEFAULT_PRODUCTS;
+};
+
+export const saveStoredProducts = (products: ProductConfig[]) => {
+  try {
+    localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(products));
+  } catch (err) {
+    console.error('Failed to save products list', err);
+  }
+};
+
+// Export PRODUCTS as dynamic reference getter or default
+export const PRODUCTS: ProductConfig[] = DEFAULT_PRODUCTS;
 
 export interface ExpenseCategoryMeta {
   id: ExpenseCategory;
@@ -213,6 +259,10 @@ export const formatDateDisplay = (dateStr: string, lang: 'bn' | 'en' = 'en'): st
   return dateObj.toLocaleDateString('en-US', options);
 };
 
+export const formatDateBangla = (dateStr: string, lang: 'bn' | 'en' = 'bn'): string => {
+  return formatDateDisplay(dateStr, lang);
+};
+
 export const formatCurrency = (amount: number, lang: 'bn' | 'en' = 'en'): string => {
   const formatted = Math.round(amount).toLocaleString('en-IN');
   return `৳${formatted}`;
@@ -222,24 +272,29 @@ export const formatWeight = (kg: number): string => {
   return `${kg.toFixed(2)} kg`;
 };
 
-// Create default initial day record
-export const createDefaultDayRecord = (dateStr: string): DayRecord => {
+export const formatQuantity = (pcs?: number, lang: 'bn' | 'en' = 'bn'): string => {
+  if (pcs === undefined || pcs === null) return '0 পিস';
+  return lang === 'bn' ? `${pcs} পিস` : `${pcs} pcs`;
+};
+
+// Create default initial day record (supports zero initial stock)
+export const createDefaultDayRecord = (dateStr: string, productConfigs?: ProductConfig[]): DayRecord => {
+  const prods = productConfigs || loadStoredProducts();
+  const initialStocks: Record<ProductId, any> = {};
+
+  prods.forEach((p) => {
+    initialStocks[p.id] = {
+      productId: p.id,
+      openingStockKg: p.id === 'white_chicken' ? 90.0 : p.id === 'local_chicken' ? 35.0 : 20.0,
+      openingQuantityPcs: p.id === 'white_chicken' ? 45 : p.id === 'local_chicken' ? 25 : 15,
+      costPricePerKg: p.defaultCostPrice,
+      sellingPricePerKg: p.defaultSellPrice,
+    };
+  });
+
   return {
     date: dateStr,
-    stocks: {
-      local_chicken: {
-        productId: 'local_chicken',
-        openingStockKg: 35.0,
-        costPricePerKg: 310,
-        sellingPricePerKg: 390,
-      },
-      white_chicken: {
-        productId: 'white_chicken',
-        openingStockKg: 90.0,
-        costPricePerKg: 155,
-        sellingPricePerKg: 205,
-      },
-    },
+    stocks: initialStocks,
     sales: [],
     restocks: [],
     returns: [],
@@ -625,6 +680,162 @@ export const saveStoredClients = (clients: ClientProfile[]) => {
     localStorage.setItem(CLIENTS_STORAGE_KEY, JSON.stringify(clients));
   } catch (err) {
     console.error('Failed to save clients', err);
+  }
+};
+
+const SUPPLIERS_STORAGE_KEY = 'chicken_shop_saved_suppliers_v2';
+const SUPPLIER_TRANSACTIONS_KEY = 'chicken_shop_supplier_transactions_v2';
+
+export const DEFAULT_SUPPLIERS: SupplierProfile[] = [
+  {
+    id: 'supp_1',
+    name: 'মেসার্স মায়ের দোয়া পোল্ট্রি ফার্ম (Mayer Doya Farm)',
+    phone: '01712-112233',
+    companyOrFarm: 'মায়ের দোয়া পোল্ট্রি কমপ্লেক্স',
+    farmName: 'মায়ের দোয়া পোল্ট্রি',
+    address: 'জয়দেবপুর, গাজীপুর',
+    suppliedProducts: ['white_chicken', 'sonali_chicken'],
+    totalPurchasesAmount: 185000,
+    totalPaidAmount: 165000,
+    totalAdvanceGiven: 5000,
+    currentAdvanceBalance: 0,
+    totalReturnCredits: 2500,
+    currentDueToSupplier: 17500,
+    notes: 'প্রধান ব্রয়লার মুরগি সরবরাহকারী',
+    createdAt: Date.now() - 30 * 86400000,
+  },
+  {
+    id: 'supp_2',
+    name: 'গ্রামীন দেশি মুরগি খামার (Village Desi Supplier)',
+    phone: '01815-445566',
+    companyOrFarm: 'গ্রামীন ডেইরি ও পোল্ট্রি',
+    farmName: 'গ্রামীন খামার',
+    address: 'নরসিংদী সদর',
+    suppliedProducts: ['local_chicken'],
+    totalPurchasesAmount: 94000,
+    totalPaidAmount: 90000,
+    totalAdvanceGiven: 8000,
+    currentAdvanceBalance: 3500,
+    totalReturnCredits: 0,
+    currentDueToSupplier: 0,
+    notes: 'অরিজিনাল দেশি মুরগি সরবরাহকারী - অগ্রিম জমা আছে',
+    createdAt: Date.now() - 25 * 86400000,
+  },
+  {
+    id: 'supp_3',
+    name: 'কাজী ফার্মস ডিলার (Kazi Farms Distributor)',
+    phone: '01911-778899',
+    companyOrFarm: 'কাজী অ্যান্ড সন্স এন্টারপ্রাইজ',
+    farmName: 'কাজী ফার্মস',
+    address: 'কাপ্তান বাজার আড়ত, ঢাকা',
+    suppliedProducts: ['white_chicken', 'sonali_chicken'],
+    totalPurchasesAmount: 120000,
+    totalPaidAmount: 120000,
+    totalAdvanceGiven: 0,
+    currentAdvanceBalance: 0,
+    totalReturnCredits: 1200,
+    currentDueToSupplier: 0,
+    notes: 'নিয়মিত চালান ও নগদ পরিশোধিত',
+    createdAt: Date.now() - 20 * 86400000,
+  },
+];
+
+export const loadStoredSuppliers = (): SupplierProfile[] => {
+  try {
+    const raw = localStorage.getItem(SUPPLIERS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.map((s: SupplierProfile) => ({
+          ...s,
+          currentAdvanceBalance: s.currentAdvanceBalance ?? 0,
+          totalAdvanceGiven: s.totalAdvanceGiven ?? 0,
+        }));
+      }
+    }
+  } catch (err) {
+    console.error('Failed to parse saved suppliers', err);
+  }
+
+  saveStoredSuppliers(DEFAULT_SUPPLIERS);
+  return DEFAULT_SUPPLIERS;
+};
+
+export const saveStoredSuppliers = (suppliers: SupplierProfile[]) => {
+  try {
+    localStorage.setItem(SUPPLIERS_STORAGE_KEY, JSON.stringify(suppliers));
+  } catch (err) {
+    console.error('Failed to save suppliers', err);
+  }
+};
+
+export const DEFAULT_SUPPLIER_TRANSACTIONS: SupplierTransaction[] = [
+  {
+    id: 'supp_tx_1',
+    supplierId: 'supp_1',
+    supplierName: 'মেসার্স মায়ের দোয়া পোল্ট্রি ফার্ম (Mayer Doya Farm)',
+    date: getTodayDateString(),
+    timestamp: Date.now() - 3600000 * 4,
+    type: 'purchase',
+    productId: 'white_chicken',
+    productName: 'সাদা মুরগি (ব্রয়লার)',
+    weightKg: 50.0,
+    quantityPcs: 25,
+    rate: 155,
+    totalAmount: 7750,
+    paidAmount: 5000,
+    dueAmount: 2750,
+    paymentMethod: 'cash',
+    cashAmount: 5000,
+    balanceAfter: 17500,
+    advanceBalanceAfter: 0,
+    notes: 'সকালের তাজা চালান - ৫০ কেজি (২৫ পিস)',
+    receiptNo: 'SUPP-CH-1029',
+  },
+  {
+    id: 'supp_tx_2',
+    supplierId: 'supp_2',
+    supplierName: 'গ্রামীন দেশি মুরগি খামার (Village Desi Supplier)',
+    date: getTodayDateString(),
+    timestamp: Date.now() - 3600000 * 3,
+    type: 'advance_payment',
+    productId: 'local_chicken',
+    productName: 'লোকাল মুরগি (দেশি)',
+    totalAmount: 3500,
+    paidAmount: 3500,
+    dueAmount: 0,
+    advanceAmount: 3500,
+    paymentMethod: 'phonepe',
+    phonepeAmount: 3500,
+    balanceAfter: 0,
+    advanceBalanceAfter: 3500,
+    notes: 'আগামীকালের দেশি মুরগির স্পেশাল লটের জন্য অগ্রিম বুকিং পেমেন্ট',
+    receiptNo: 'SUPP-ADV-201',
+  },
+];
+
+export const loadStoredSupplierTransactions = (): SupplierTransaction[] => {
+  try {
+    const raw = localStorage.getItem(SUPPLIER_TRANSACTIONS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch (err) {
+    console.error('Failed to parse supplier transactions', err);
+  }
+
+  saveStoredSupplierTransactions(DEFAULT_SUPPLIER_TRANSACTIONS);
+  return DEFAULT_SUPPLIER_TRANSACTIONS;
+};
+
+export const saveStoredSupplierTransactions = (transactions: SupplierTransaction[]) => {
+  try {
+    localStorage.setItem(SUPPLIER_TRANSACTIONS_KEY, JSON.stringify(transactions));
+  } catch (err) {
+    console.error('Failed to save supplier transactions', err);
   }
 };
 

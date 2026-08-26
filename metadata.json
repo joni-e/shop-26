@@ -1,6 +1,6 @@
 {
   "name": "SAHA CHICKEN SHOP 🐥",
-  "description": "Professional chicken shop manager for SAHA CHICKEN SHOP 🐥 (সাহা চিকেন সপ 🐥) featuring daily stock, sales, expenses, returns, client due khata, super admin authentication, Firebase 2-minute cloud sync, and role-based permissions.",
+  "description": "Professional chicken shop manager for SAHA CHICKEN SHOP 🐥 featuring daily stock, sales, expenses, dedicated supplier/vendor profiles, daily batch restock calculations (weight & bird count), dues & advance ledgers, super admin auth, and Firebase cloud sync.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

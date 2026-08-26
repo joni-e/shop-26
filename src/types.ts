@@ -1,17 +1,71 @@
-export type ProductId = 'local_chicken' | 'white_chicken';
+export type ProductId = 'local_chicken' | 'white_chicken' | string;
 
-export type PaymentMethod = 'cash' | 'phonepe' | 'split';
+export type PaymentMethod = 'cash' | 'phonepe' | 'split' | 'due' | 'bank';
 
 export interface ProductConfig {
   id: ProductId;
   nameEn: string;
   nameBn: string;
   category: string;
+  unitType?: 'kg' | 'piece' | 'both';
   defaultCostPrice: number; // buy price per kg
   defaultSellPrice: number; // sell price per kg
   accentColor: string;
   gradientClass: string;
   iconName: string;
+  isCustom?: boolean;
+}
+
+export interface SupplierProfile {
+  id: string;
+  name: string;
+  phone: string;
+  companyOrFarm?: string;
+  farmName?: string;
+  address?: string;
+  suppliedProducts?: string[]; // Product IDs
+  totalPurchasesAmount?: number; // Total goods purchased
+  totalPaidAmount?: number; // Total amount paid to supplier
+  totalAdvanceGiven?: number; // Total advance money paid to supplier
+  currentAdvanceBalance?: number; // Current remaining advance money deposit with supplier
+  totalReturnCredits?: number; // Total cost of goods returned
+  currentDueToSupplier?: number; // Balance payable to supplier
+  totalSuppliedKg?: number; // Cumulative supplied weight in KG
+  totalSuppliedPcs?: number; // Cumulative supplied pieces
+  lastTransactionDate?: string;
+  notes?: string;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+export type SupplierTransactionType = 'purchase' | 'payment' | 'advance_payment' | 'advance_adjustment' | 'return_credit';
+
+export interface SupplierTransaction {
+  id: string;
+  supplierId: string;
+  supplierName: string;
+  date: string; // YYYY-MM-DD
+  timestamp: number;
+  type: SupplierTransactionType;
+  productId?: ProductId;
+  productName?: string;
+  weightKg?: number;
+  quantityPcs?: number;
+  rate?: number;
+  totalAmount: number; // Value of goods, payment, advance, or return credit
+  paidAmount?: number;
+  dueAmount?: number;
+  advanceAmount?: number; // Amount given as advance
+  advanceAdjustedAmount?: number; // Amount adjusted/deducted from supplier's advance deposit
+  paymentMethod?: 'cash' | 'phonepe' | 'split' | 'bank' | 'due' | 'adjustment' | 'advance';
+  cashAmount?: number;
+  phonepeAmount?: number;
+  bankAmount?: number;
+  balanceAfter?: number; // Net due after transaction
+  advanceBalanceAfter?: number; // Remaining advance after transaction
+  notes?: string;
+  receiptNo?: string;
+  updatedAt?: number;
 }
 
 export interface DuePaymentItem {
@@ -48,6 +102,7 @@ export interface SaleItem {
   productNameEn: string;
   productNameBn: string;
   weightKg: number; // e.g. 1.75
+  quantityPcs?: number; // e.g. 2 pieces
   pricePerKg: number; // rate applied
   totalAmount: number; // Weight * pricePerKg (calculated, read-only)
   discount: number; // discount granted
@@ -70,9 +125,16 @@ export interface RestockItem {
   timestamp: number;
   productId: ProductId;
   weightKg: number;
+  quantityPcs?: number; // e.g. 15 pieces
   costPricePerKg: number;
   totalCost: number;
+  supplierId?: string;
   supplierName?: string;
+  paidAmount?: number;
+  dueAmount?: number;
+  paymentMethod?: 'cash' | 'phonepe' | 'split' | 'due' | 'bank';
+  cashPaid?: number;
+  phonepePaid?: number;
   notes?: string;
 }
 
@@ -82,9 +144,14 @@ export interface ReturnItem {
   timestamp: number;
   productId: ProductId;
   weightKg: number;
+  quantityPcs?: number; // e.g. 2 pieces
   refundRatePerKg: number;
   totalRefundAmount: number;
-  deductFrom: 'phonepe' | 'cash'; // White chicken deduction from PhonePe option
+  supplierId?: string;
+  supplierName?: string;
+  deductFrom: 'phonepe' | 'cash' | 'split_auto' | 'supplier_credit'; // PhonePe, Cash, Smart Auto Split, or Supplier Account Credit
+  phonepeDeducted?: number; // Amount deducted from PhonePe
+  cashDeducted?: number; // Amount deducted from Cash
   customerName?: string;
   reason?: string;
 }
@@ -116,8 +183,13 @@ export interface ExpenseItem {
 export interface ProductDayStock {
   productId: ProductId;
   openingStockKg: number;
+  openingQuantityPcs?: number; // quantity/Number of Murgi (মুরগির সংখ্যা)
+  supplierId?: string; // Selected supplier ID
+  supplierName?: string; // Selected or custom supplier name
   costPricePerKg: number; // cost rate for the day
   sellingPricePerKg: number; // selling rate for the day
+  totalStockValue?: number; // dynamic opening/day stock value
+  notes?: string;
 }
 
 export interface DayRecord {
@@ -169,11 +241,19 @@ export interface StockSummary {
   nameEn: string;
   nameBn: string;
   openingKg: number;
+  openingPcs?: number;
+  supplierId?: string;
+  supplierName?: string;
   restockedKg: number;
+  restockedPcs?: number;
   totalInKg: number;
+  totalInPcs?: number;
   soldKg: number;
+  soldPcs?: number;
   returnedKg: number;
+  returnedPcs?: number;
   currentStockKg: number;
+  currentStockPcs?: number;
   costPricePerKg: number;
   sellingPricePerKg: number;
   totalSalesAmount: number;
@@ -187,11 +267,16 @@ export interface StockSummary {
   netCashAmount: number;
   costOfSoldGoods: number;
   estimatedProfit: number;
+  // Dynamic requirement & return calculations
+  totalOpeningValue?: number; // openingKg * costPricePerKg
+  totalRestockCost?: number; // total restocks cost for this product
+  totalGrossStockValue?: number; // (openingKg + restockedKg) * costPricePerKg
+  totalReturnAmount?: number; // returned value
+  netStockRequirementCost?: number; // totalGrossStockValue - totalReturnAmount
 }
 
 export interface SafetyStockThresholds {
-  local_chicken: number; // minimum safety kg
-  white_chicken: number; // minimum safety kg
+  [productId: string]: number;
 }
 
 export interface LowStockAlertItem {
@@ -211,11 +296,15 @@ export interface UserPermissions {
   canDeleteAllData: boolean;
   canModifyRules: boolean;
   canManageUsers: boolean;
+  canManageProducts?: boolean;
+  canManageSuppliers?: boolean;
   canEditInventoryCost: boolean;
   canAddExpenses: boolean;
   canModifyPastLedgers: boolean;
   canCollectDues: boolean;
   canExportPdf: boolean;
+  canDeleteDayHistory?: boolean; // Permission to delete single daily record cards
+  canDeleteCustomerLedger?: boolean; // Permission to delete customer profile / ledger
 }
 
 export interface UserAccount {
@@ -244,6 +333,9 @@ export interface ShopSecurityRules {
   requirePinForDueCollection: boolean;
   requireAdminForPastDayEdit: boolean;
   requireSuperAdminForDataWipe: boolean;
+  allowStaffDeleteDayHistory: boolean; // Configurable in admin panel: allow staff/managers to delete day records
+  allowStaffDeleteCustomerLedger: boolean; // Configurable in admin panel: allow staff/managers to delete customer ledger
+  requirePinForRecordDeletion: boolean; // Require security PIN for deleting records
   autoSyncIntervalMinutes: number; // 2 minutes
   allowDiscountUpto: number; // max discount in Tk
   allowNegativeStockWarning: boolean;

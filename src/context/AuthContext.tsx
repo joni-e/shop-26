@@ -22,6 +22,8 @@ export const DEFAULT_SUPER_ADMIN: UserAccount = {
     canModifyPastLedgers: true,
     canCollectDues: true,
     canExportPdf: true,
+    canDeleteDayHistory: true,
+    canDeleteCustomerLedger: true,
   },
   createdAt: 1700000000000,
   avatarColor: 'from-amber-500 to-orange-600',
@@ -48,6 +50,8 @@ export const DEFAULT_USERS: UserAccount[] = [
       canModifyPastLedgers: true,
       canCollectDues: true,
       canExportPdf: true,
+      canDeleteDayHistory: false,
+      canDeleteCustomerLedger: false,
     },
     createdAt: 1700000000000,
     avatarColor: 'from-blue-500 to-indigo-600',
@@ -71,6 +75,8 @@ export const DEFAULT_USERS: UserAccount[] = [
       canModifyPastLedgers: false,
       canCollectDues: true,
       canExportPdf: true,
+      canDeleteDayHistory: false,
+      canDeleteCustomerLedger: false,
     },
     createdAt: 1700000000000,
     avatarColor: 'from-emerald-500 to-teal-600',
@@ -87,6 +93,9 @@ export const DEFAULT_SHOP_RULES: ShopSecurityRules = {
   requirePinForDueCollection: false,
   requireAdminForPastDayEdit: false,
   requireSuperAdminForDataWipe: true,
+  allowStaffDeleteDayHistory: false, // Default: Only super admin can delete daily records
+  allowStaffDeleteCustomerLedger: false, // Default: Only super admin can delete customer profiles/ledgers
+  requirePinForRecordDeletion: true, // Default: Mandatory PIN check before deletion
   autoSyncIntervalMinutes: 2, // 2 minutes auto-sync specification
   allowDiscountUpto: 500,
   allowNegativeStockWarning: true,
@@ -165,29 +174,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     return DEFAULT_USERS;
   });
 
-  // 2. Current User state (Saved session auto-login)
-  const [currentUser, setCurrentUser] = useState<UserAccount | null>(() => {
-    try {
-      const stored = localStorage.getItem(CURRENT_USER_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed && parsed.id) {
-          if (parsed.role === 'super_admin') {
-            return {
-              ...parsed,
-              username: 'jonisaha',
-              name: 'জনি সাহা (Joni Saha)',
-              email: 'jonisaha.edu@gmail.com',
-            };
-          }
-          return parsed;
-        }
-      }
-    } catch (e) {
-      console.error(e);
-    }
-    return DEFAULT_SUPER_ADMIN; // Default auto-login as Joni Saha (Super Admin)
-  });
+  // 2. Current User state (Starts locked on initial reload / launch to enforce security)
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
 
   // 3. Shop Rules
   const [rules, setRules] = useState<ShopSecurityRules>(() => {
@@ -195,7 +183,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       const stored = localStorage.getItem(RULES_STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (parsed && parsed.id) return parsed;
+        if (parsed && parsed.id) return { ...DEFAULT_SHOP_RULES, ...parsed };
       }
     } catch (e) {
       console.error(e);
@@ -203,8 +191,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     return DEFAULT_SHOP_RULES;
   });
 
-  // 4. Modals
-  const [loginModalOpen, setLoginModalOpen] = useState(false);
+  // 4. Modals - Login modal is open on initial load to mandate login
+  const [loginModalOpen, setLoginModalOpen] = useState(true);
   const [superAdminModalOpen, setSuperAdminModalOpen] = useState(false);
 
   // 5. Firebase Sync State (ONE-TIME 2-minute post-login backup)

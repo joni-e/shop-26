@@ -35,6 +35,39 @@
         "updatedAt": { "type": "number" }
       }
     },
+    "Supplier": {
+      "fields": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "companyOrFarm": { "type": "string" },
+        "farmName": { "type": "string" },
+        "address": { "type": "string" },
+        "currentDueToSupplier": { "type": "number" },
+        "currentAdvanceBalance": { "type": "number" },
+        "totalPurchasesAmount": { "type": "number" },
+        "totalPaidAmount": { "type": "number" },
+        "totalAdvanceGiven": { "type": "number" },
+        "totalReturnCredits": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      }
+    },
+    "SupplierTransaction": {
+      "fields": {
+        "id": { "type": "string" },
+        "supplierId": { "type": "string" },
+        "supplierName": { "type": "string" },
+        "date": { "type": "string" },
+        "timestamp": { "type": "number" },
+        "type": { "type": "string" },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "dueAmount": { "type": "number" },
+        "advanceAmount": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "updatedAt": { "type": "number" }
+      }
+    },
     "ShopRules": {
       "fields": {
         "id": { "type": "string" },
@@ -57,6 +90,14 @@
     "/clients/{clientId}": {
       "schema": "Client",
       "description": "Customer profiles and due credit ledger"
+    },
+    "/suppliers/{supplierId}": {
+      "schema": "Supplier",
+      "description": "Supplier and vendor profiles with due and advance balances"
+    },
+    "/supplier_transactions/{transactionId}": {
+      "schema": "SupplierTransaction",
+      "description": "Supplier purchases, batch restocks, due payments, and advance ledger transactions"
     },
     "/shop_settings/{settingId}": {
       "schema": "ShopRules",
